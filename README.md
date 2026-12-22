@@ -141,6 +141,12 @@ npm run typecheck && npm run lint && npm run build
 
 O CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) roda tudo isso, mais o `npm audit` das dependências de produção, a cada push e pull request, sem nenhum segredo.
 
+## De onde veio
+
+O Merchly é a segunda versão. A primeira, o GetsCami, foi um app em React com Supabase feito às pressas para a venda de 2026. Funcionou: a secretária e o financeiro usaram pelo celular a campanha inteira. Mas os dados do evento ficavam no código, não havia testes, e cobrar e conferir pagamentos dependia de cuidado manual.
+
+O Merchly reescreveu tudo com o que aquela venda ensinou: backend próprio, saldo sempre calculado a partir dos pagamentos, marca e Pix configuráveis pela tela, permissões por papel, o pedido feito pela própria pessoa e testes. O código do GetsCami não foi publicado. O que valia a pena dele está aqui.
+
 ## Como foi feito: um time de agentes
 
 O Merchly foi construído com o [Claude Code](https://claude.com/claude-code) em papéis separados, na ordem em que um time de verdade trabalharia:
