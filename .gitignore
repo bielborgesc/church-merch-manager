@@ -1,0 +1,31 @@
+# Dependências e builds
+node_modules
+dist
+dist-ssr
+coverage
+
+# Segredos e configuração local: nunca versionar
+.env
+.env.*
+!.env.example
+!.env.mock
+*.local
+.claude/settings.local.json
+# Material local do projeto antigo, fora do repositório
+docs/legado/
+
+# Logs
+logs
+*.log
+npm-debug.log*
+
+# Editor e sistema
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.sw?
+.playwright-mcp
+
+# Backend
+backend/src/generated

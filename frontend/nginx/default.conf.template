@@ -1,0 +1,51 @@
+# Serves the PWA and passes /api to the backend, so the browser sees one address
+# (the refresh cookie stays SameSite=Strict and there is no CORS in production).
+#
+# A template: at start the image fills in the trusted proxy address and the Turnstile
+# CSP source from the environment (TRUSTED_PROXY and CSP_TURNSTILE, see the Dockerfile).
+# nginx's own variables are left alone.
+# Topology: docs/deploy.md.
+server {
+    listen 8080;
+    server_name _;
+    root /usr/share/nginx/html;
+    server_tokens off;
+
+    # Logo uploads are up to 1 MB; a little room for the multipart envelope.
+    client_max_body_size 2m;
+
+    # The real client address. Only the proxy in front (the host's TLS proxy) may
+    # set X-Forwarded-For; from anyone else the header is ignored. With recursion,
+    # nginx takes the last address that is not a trusted proxy.
+    set_real_ip_from ${TRUSTED_PROXY};
+    real_ip_header X-Forwarded-For;
+    real_ip_recursive on;
+
+    location /api/ {
+        proxy_pass http://api:3000;
+        proxy_set_header Host $host;
+        # After real_ip, $remote_addr is the client. Replacing the header (instead of
+        # appending) means the API, which trusts exactly one hop, reads that address
+        # and never one the client wrote. The API sets its own security headers.
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Hashed build files never change.
+    location /assets/ {
+        include /etc/nginx/conf.d/security-headers.inc;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        try_files $uri =404;
+    }
+
+    # The service worker and the app shell must always be checked for updates.
+    location ~ ^/(sw\.js|workbox-.*\.js|index\.html|manifest\.webmanifest)$ {
+        include /etc/nginx/conf.d/security-headers.inc;
+        add_header Cache-Control "no-cache" always;
+    }
+
+    location / {
+        include /etc/nginx/conf.d/security-headers.inc;
+        try_files $uri /index.html;
+    }
+}

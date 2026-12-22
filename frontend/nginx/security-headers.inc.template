@@ -1,0 +1,9 @@
+# Security headers of the app's own files. nginx drops inherited add_header lines in
+# any location that adds one, so every location includes this file.
+# The CSP_TURNSTILE environment value is empty, or https://challenges.cloudflare.com
+# when the API has the Turnstile keys (the page then loads Cloudflare's script and iframe).
+add_header X-Content-Type-Options "nosniff" always;
+add_header Referrer-Policy "no-referrer" always;
+add_header X-Frame-Options "DENY" always;
+add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+add_header Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' ${CSP_TURNSTILE}; frame-src 'self' ${CSP_TURNSTILE}; connect-src 'self' ${CSP_TURNSTILE}; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'" always;

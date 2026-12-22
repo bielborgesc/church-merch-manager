@@ -1,0 +1,269 @@
+@import "tailwindcss";
+
+/*
+  Design tokens. Colors follow the system theme (light by default, dark when the
+  phone is in dark mode). Navy and amber are the app's identity; each
+  campaign brings its own logo and names.
+*/
+:root {
+  color-scheme: light dark;
+  --app-bg: #f2f4f7;
+  --app-surface: #ffffff;
+  --app-fill: #e9edf2;
+  --app-fill-strong: #dce2ea;
+  --app-line: #dde3ea;
+  --app-ink: #0f1b2d;
+  --app-muted: #566479;
+  --app-brand: #1e3a5f;
+  --app-brand-hover: #2a5080;
+  --app-on-brand: #ffffff;
+  --app-brand-soft: #e3ebf5;
+  --app-accent: #c9813a;
+  --app-success: #17713f;
+  --app-success-soft: #e1f3e8;
+  --app-warning: #8f5207;
+  --app-warning-soft: #fcefd9;
+  --app-danger: #b42318;
+  --app-danger-soft: #fbe5e2;
+  --app-bar: rgb(255 255 255 / 0.82);
+  --app-scrim: rgb(15 27 45 / 0.4);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --app-bg: #0b1120;
+    --app-surface: #141d2f;
+    --app-fill: #1c2740;
+    --app-fill-strong: #26334f;
+    --app-line: #24324a;
+    --app-ink: #eef2f7;
+    --app-muted: #97a6ba;
+    --app-brand: #3f72ad;
+    --app-brand-hover: #4c80bd;
+    --app-on-brand: #ffffff;
+    --app-brand-soft: #1b2b45;
+    --app-accent: #e09a50;
+    --app-success: #5fd394;
+    --app-success-soft: #123224;
+    --app-warning: #f1b25c;
+    --app-warning-soft: #3a2a12;
+    --app-danger: #ff8a7d;
+    --app-danger-soft: #3d1a18;
+    --app-bar: rgb(20 29 47 / 0.82);
+    --app-scrim: rgb(0 0 0 / 0.6);
+  }
+}
+
+@theme inline {
+  --color-bg: var(--app-bg);
+  --color-surface: var(--app-surface);
+  --color-fill: var(--app-fill);
+  --color-fill-strong: var(--app-fill-strong);
+  --color-line: var(--app-line);
+  --color-ink: var(--app-ink);
+  --color-muted: var(--app-muted);
+  --color-brand: var(--app-brand);
+  --color-brand-hover: var(--app-brand-hover);
+  --color-on-brand: var(--app-on-brand);
+  --color-brand-soft: var(--app-brand-soft);
+  --color-accent: var(--app-accent);
+  --color-success: var(--app-success);
+  --color-success-soft: var(--app-success-soft);
+  --color-warning: var(--app-warning);
+  --color-warning-soft: var(--app-warning-soft);
+  --color-danger: var(--app-danger);
+  --color-danger-soft: var(--app-danger-soft);
+  --color-bar: var(--app-bar);
+  --color-scrim: var(--app-scrim);
+}
+
+@theme {
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-display: "Barlow Condensed", system-ui, sans-serif;
+  --ease-out-ios: cubic-bezier(0.32, 0.72, 0, 1);
+  --shadow-raised: 0 1px 2px rgb(15 27 45 / 0.06), 0 4px 12px rgb(15 27 45 / 0.06);
+  --shadow-sheet: 0 -8px 30px rgb(15 27 45 / 0.16);
+}
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    overscroll-behavior: none;
+    background: var(--app-bg);
+  }
+
+  body {
+    @apply bg-bg font-sans text-base text-ink antialiased;
+  }
+
+  #root {
+    min-height: 100dvh;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--app-accent) 35%, transparent);
+  }
+
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+    caret-color: var(--app-accent);
+  }
+
+  button,
+  a,
+  [role="button"],
+  label {
+    touch-action: manipulation;
+  }
+
+  button,
+  [role="button"] {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  :focus-visible {
+    outline: 3px solid color-mix(in srgb, var(--app-brand) 55%, transparent);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :focus-visible {
+      outline-color: var(--app-accent);
+    }
+  }
+}
+
+/*
+  Native <dialog> as a bottom sheet on phones and a centered panel on desktop.
+  Pure CSS enter/exit (@starting-style), so opening and closing stay interruptible.
+*/
+@layer components {
+  .sheet {
+    margin: auto auto 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: 92dvh;
+    padding: 0;
+    border: 0;
+    border-radius: 22px 22px 0 0;
+    background: var(--app-surface);
+    color: var(--app-ink);
+    box-shadow: var(--shadow-sheet);
+    transform: translateY(100%);
+    transition:
+      transform 380ms var(--ease-out-ios),
+      overlay 380ms allow-discrete,
+      display 380ms allow-discrete;
+  }
+
+  .sheet[open] {
+    transform: translateY(0);
+  }
+
+  @starting-style {
+    .sheet[open] {
+      transform: translateY(100%);
+    }
+  }
+
+  .sheet::backdrop {
+    background: var(--app-scrim);
+    opacity: 0;
+    transition:
+      opacity 300ms ease,
+      overlay 300ms allow-discrete,
+      display 300ms allow-discrete;
+  }
+
+  .sheet[open]::backdrop {
+    opacity: 1;
+  }
+
+  @starting-style {
+    .sheet[open]::backdrop {
+      opacity: 0;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .sheet {
+      margin: auto;
+      width: 480px;
+      max-height: 85dvh;
+      border-radius: 20px;
+      transform: translateY(12px) scale(0.98);
+      opacity: 0;
+      transition:
+        transform 240ms var(--ease-out-ios),
+        opacity 200ms ease,
+        overlay 240ms allow-discrete,
+        display 240ms allow-discrete;
+    }
+
+    .sheet[open] {
+      transform: none;
+      opacity: 1;
+    }
+
+    @starting-style {
+      .sheet[open] {
+        transform: translateY(12px) scale(0.98);
+        opacity: 0;
+      }
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .sheet {
+      transform: none;
+      opacity: 0;
+      transition:
+        opacity 200ms ease,
+        overlay 200ms allow-discrete,
+        display 200ms allow-discrete;
+    }
+
+    .sheet[open] {
+      transform: none;
+      opacity: 1;
+    }
+
+    @starting-style {
+      .sheet[open] {
+        transform: none;
+        opacity: 0;
+      }
+    }
+  }
+}
+
+/* Numbers in money and counts keep their width while they change. */
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@utility pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+@keyframes item-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}

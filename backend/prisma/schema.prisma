@@ -1,0 +1,415 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  // The compiled code runs on plain Node, which needs ".js" in relative imports.
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Money is always an integer number of cents (RN-18). Business days are DATE,
+// moments are timestamptz.
+
+enum Role {
+  admin
+  secretary
+  treasurer
+  coordinator
+  viewer
+
+  @@map("role")
+}
+
+enum ItemStatus {
+  active
+  cancelled
+  transferred
+
+  @@map("item_status")
+}
+
+enum PaymentMethod {
+  pix
+  cash
+  card
+  other
+
+  @@map("payment_method")
+}
+
+/// RN-40 to RN-42: an order made on the public page waits for the team.
+enum OrderRequestStatus {
+  pending
+  confirmed
+  declined
+
+  @@map("order_request_status")
+}
+
+enum PixKeyType {
+  cpf
+  cnpj
+  email
+  phone
+  random
+
+  @@map("pix_key_type")
+}
+
+model User {
+  id             String   @id @default(uuid()) @db.Uuid
+  name           String
+  /// Always lowercase.
+  email          String   @unique
+  role           Role
+  passwordHash   String   @map("password_hash")
+  active         Boolean  @default(true)
+  /// Goes up when the password changes or the user is deactivated: access tokens
+  /// carry it, so older ones stop working at once.
+  sessionVersion Int      @default(0) @map("session_version")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  refreshTokens RefreshToken[]
+
+  @@map("users")
+}
+
+/// One row per refresh token ever issued. Tokens of the same login share a family;
+/// presenting a token that was already rotated revokes the whole family.
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  familyId  String    @map("family_id") @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  /// SHA-256 of the token. The token itself is never stored.
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  rotatedAt DateTime? @map("rotated_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([familyId])
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+/// RN-01: at most one active campaign (partial unique index in the migration).
+model Campaign {
+  id                          String      @id @default(uuid()) @db.Uuid
+  name                        String
+  year                        Int
+  active                      Boolean     @default(true)
+  organizationName            String      @map("organization_name")
+  congregation                String      @default("")
+  logoFileName                String?     @map("logo_file_name")
+  pdfTitle                    String      @map("pdf_title")
+  pixKeyType                  PixKeyType? @map("pix_key_type")
+  pixKey                      String?     @map("pix_key")
+  pixHolder                   String?     @map("pix_holder")
+  pixBank                     String?     @map("pix_bank")
+  chargeMessageTemplate       String      @map("charge_message_template")
+  /// RN-36: public order page at /p/<selfOrderSlug>.
+  selfOrderEnabled            Boolean     @default(false) @map("self_order_enabled")
+  selfOrderSlug               String      @unique @map("self_order_slug")
+  selfOrderPhone              String?     @map("self_order_phone")
+  /// RN-43: reply sent after confirming a public order.
+  confirmationMessageTemplate String      @map("confirmation_message_template")
+  adultSizes                  String[]    @map("adult_sizes")
+  kidsSizes                   String[]    @map("kids_sizes")
+  createdAt                   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                   DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  garmentTypes  GarmentType[]
+  colors        Color[]
+  batches       Batch[]
+  orderRequests OrderRequest[]
+
+  @@map("campaigns")
+}
+
+model GarmentType {
+  id         String  @id @default(uuid()) @db.Uuid
+  campaignId String  @map("campaign_id") @db.Uuid
+  name       String
+  allowsKids Boolean @map("allows_kids")
+  active     Boolean @default(true)
+  position   Int
+
+  campaign     Campaign           @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  prices       BatchPrice[]
+  items        Item[]
+  requestItems OrderRequestItem[]
+
+  @@index([campaignId])
+  @@map("garment_types")
+}
+
+model Color {
+  id         String  @id @default(uuid()) @db.Uuid
+  campaignId String  @map("campaign_id") @db.Uuid
+  name       String
+  hex        String
+  active     Boolean @default(true)
+  position   Int
+
+  campaign     Campaign           @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  items        Item[]
+  requestItems OrderRequestItem[]
+
+  @@index([campaignId])
+  @@map("colors")
+}
+
+model Batch {
+  id         String   @id @default(uuid()) @db.Uuid
+  campaignId String   @map("campaign_id") @db.Uuid
+  number     Int
+  startsOn   DateTime @map("starts_on") @db.Date
+  endsOn     DateTime @map("ends_on") @db.Date
+  position   Int
+
+  campaign      Campaign       @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  prices        BatchPrice[]
+  installments  Installment[]
+  orders        Order[]
+  remittances   Remittance[]
+  orderRequests OrderRequest[]
+
+  @@unique([campaignId, number])
+  @@map("batches")
+}
+
+model BatchPrice {
+  batchId       String @map("batch_id") @db.Uuid
+  garmentTypeId String @map("garment_type_id") @db.Uuid
+  amountCents   Int    @map("amount_cents")
+
+  batch       Batch       @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  garmentType GarmentType @relation(fields: [garmentTypeId], references: [id], onDelete: Cascade)
+
+  @@id([batchId, garmentTypeId])
+  @@map("batch_prices")
+}
+
+/// Due dates of the church's payments to the supplier. Without amount_cents, the
+/// installment takes an even share of what the batch sold (RN-29).
+model Installment {
+  batchId     String   @map("batch_id") @db.Uuid
+  number      Int
+  dueOn       DateTime @map("due_on") @db.Date
+  amountCents Int?     @map("amount_cents")
+
+  batch Batch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@id([batchId, number])
+  @@map("installments")
+}
+
+/// People are kept across campaigns: next year, the same person orders again.
+model Person {
+  id         String   @id @default(uuid()) @db.Uuid
+  name       String
+  /// Lowercase, without accents: what the search and the duplicate check compare.
+  searchName String   @map("search_name")
+  /// Digits only, with area code (RN-04).
+  phone      String?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy  String   @map("created_by") @db.Uuid
+
+  orders Order[]
+
+  @@index([phone])
+  @@map("people")
+}
+
+/// RN-08: one order per person and batch.
+model Order {
+  id        String   @id @default(uuid()) @db.Uuid
+  personId  String   @map("person_id") @db.Uuid
+  batchId   String   @map("batch_id") @db.Uuid
+  note      String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy String   @map("created_by") @db.Uuid
+
+  person   Person          @relation(fields: [personId], references: [id])
+  batch    Batch           @relation(fields: [batchId], references: [id])
+  items    Item[]          @relation("OrderItems")
+  payments Payment[]
+  promise  PaymentPromise?
+  requests OrderRequest[]
+
+  @@unique([personId, batchId])
+  @@index([batchId])
+  @@map("orders")
+}
+
+model Item {
+  id            String     @id @default(uuid()) @db.Uuid
+  /// Keeps the order in which the items were added.
+  seq           BigInt     @default(autoincrement())
+  orderId       String     @map("order_id") @db.Uuid
+  garmentTypeId String     @map("garment_type_id") @db.Uuid
+  colorId       String     @map("color_id") @db.Uuid
+  size          String
+  kids          Boolean
+  /// Copied from the batch price when the item is added (RN-09).
+  amountCents   Int        @map("amount_cents")
+  forWhom       String?    @map("for_whom")
+  status        ItemStatus @default(active)
+  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy     String     @map("created_by") @db.Uuid
+
+  cancelledAt  DateTime? @map("cancelled_at") @db.Timestamptz(3)
+  cancelledBy  String?   @map("cancelled_by") @db.Uuid
+  cancelReason String?   @map("cancel_reason")
+
+  transferredAt    DateTime? @map("transferred_at") @db.Timestamptz(3)
+  transferredBy    String?   @map("transferred_by") @db.Uuid
+  transferToItemId String?   @unique @map("transfer_to_item_id") @db.Uuid
+
+  deliveredAt DateTime? @map("delivered_at") @db.Timestamptz(3)
+  deliveredBy String?   @map("delivered_by") @db.Uuid
+  pickedUpBy  String?   @map("picked_up_by")
+
+  order       Order       @relation("OrderItems", fields: [orderId], references: [id])
+  garmentType GarmentType @relation(fields: [garmentTypeId], references: [id])
+  color       Color       @relation(fields: [colorId], references: [id])
+
+  @@index([orderId])
+  @@map("items")
+}
+
+/// RN-21: one promise per order.
+model PaymentPromise {
+  orderId   String   @id @map("order_id") @db.Uuid
+  dueOn     DateTime @map("due_on") @db.Date
+  note      String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy String   @map("created_by") @db.Uuid
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@map("payment_promises")
+}
+
+/// RN-15: payments are never edited; a wrong one is voided.
+model Payment {
+  id          String        @id @default(uuid()) @db.Uuid
+  orderId     String        @map("order_id") @db.Uuid
+  /// Negative for a refund (RN-16).
+  amountCents Int           @map("amount_cents")
+  paidOn      DateTime      @map("paid_on") @db.Date
+  method      PaymentMethod
+  note        String?
+  receivedBy  String        @map("received_by") @db.Uuid
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  voidedAt    DateTime?     @map("voided_at") @db.Timestamptz(3)
+  voidedBy    String?       @map("voided_by") @db.Uuid
+  voidReason  String?       @map("void_reason")
+
+  order Order @relation(fields: [orderId], references: [id])
+
+  @@index([orderId])
+  @@map("payments")
+}
+
+/// RN-35: money the church already sent to the supplier for a batch.
+model Remittance {
+  id           String    @id @default(uuid()) @db.Uuid
+  batchId      String    @map("batch_id") @db.Uuid
+  amountCents  Int       @map("amount_cents")
+  paidOn       DateTime  @map("paid_on") @db.Date
+  note         String?
+  registeredBy String    @map("registered_by") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  voidedAt     DateTime? @map("voided_at") @db.Timestamptz(3)
+  voidedBy     String?   @map("voided_by") @db.Uuid
+  voidReason   String?   @map("void_reason")
+
+  batch Batch @relation(fields: [batchId], references: [id])
+
+  @@index([batchId])
+  @@map("remittances")
+}
+
+/// Fingerprints of recent writes, so a double tap or a retried request within a
+/// few seconds replays the first answer instead of writing twice.
+model SubmissionGuard {
+  fingerprint String   @id
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  resourceId  String?  @map("resource_id")
+  status      Int?
+  /// With an Idempotency-Key: hash of the body and target sent with it.
+  contentHash String?  @map("content_hash")
+
+  @@index([createdAt])
+  @@map("submission_guards")
+}
+
+/// RN-40: an order sent from the public page. Becomes a real order only when confirmed.
+model OrderRequest {
+  id            String             @id @default(uuid()) @db.Uuid
+  campaignId    String             @map("campaign_id") @db.Uuid
+  batchId       String             @map("batch_id") @db.Uuid
+  /// Short code the person and the team use to talk about the order.
+  code          String
+  name          String
+  /// Digits only, with area code.
+  phone         String
+  /// RN-39: when the person agreed to the use of name and phone.
+  consentAt     DateTime           @map("consent_at") @db.Timestamptz(3)
+  createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  status        OrderRequestStatus @default(pending)
+  decidedAt     DateTime?          @map("decided_at") @db.Timestamptz(3)
+  decidedBy     String?            @map("decided_by") @db.Uuid
+  /// The order that received the items, once confirmed.
+  orderId       String?            @map("order_id") @db.Uuid
+  declineReason String?            @map("decline_reason")
+
+  campaign Campaign           @relation(fields: [campaignId], references: [id])
+  batch    Batch              @relation(fields: [batchId], references: [id])
+  order    Order?             @relation(fields: [orderId], references: [id])
+  items    OrderRequestItem[]
+
+  @@unique([campaignId, code])
+  @@index([campaignId, status, createdAt])
+  @@map("order_requests")
+}
+
+/// Each item keeps the price the person saw when sending (RN-41).
+model OrderRequestItem {
+  id            String  @id @default(uuid()) @db.Uuid
+  requestId     String  @map("request_id") @db.Uuid
+  position      Int
+  garmentTypeId String  @map("garment_type_id") @db.Uuid
+  colorId       String  @map("color_id") @db.Uuid
+  size          String
+  kids          Boolean
+  forWhom       String? @map("for_whom")
+  amountCents   Int     @map("amount_cents")
+
+  request     OrderRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  garmentType GarmentType  @relation(fields: [garmentTypeId], references: [id])
+  color       Color        @relation(fields: [colorId], references: [id])
+
+  @@unique([requestId, position])
+  @@map("order_request_items")
+}
+
+/// RN-38: counters of the public page limits, kept in the database so a daily limit
+/// survives a restart. The key is a hash: no IP or phone is stored in clear.
+model RateLimitHit {
+  bucket      String
+  keyHash     String   @map("key_hash")
+  windowStart DateTime @map("window_start") @db.Timestamptz(3)
+  count       Int
+
+  @@id([bucket, keyHash, windowStart])
+  @@index([windowStart])
+  @@map("rate_limit_hits")
+}

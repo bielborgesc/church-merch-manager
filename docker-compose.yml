@@ -1,0 +1,123 @@
+# Merchly: PostgreSQL + API + app (nginx). No secrets here: every one comes from the
+# environment or from a .env file next to this one (never versioned). Example:
+#
+#   POSTGRES_PASSWORD=<openssl rand -hex 24>
+#   JWT_SECRET=<openssl rand -base64 48>
+#   FRONTEND_URL=http://localhost:8080
+#   TRUSTED_PROXY=172.30.57.1/32   (default: the network gateway, where host traffic comes from)
+#   CSP_TURNSTILE=https://challenges.cloudflare.com   (only with the Turnstile keys)
+#
+# Topology and the real client IP: docs/deploy.md.
+#
+# docker compose up -d --build, then create the first admin:
+#   docker compose run --rm -e SEED_ADMIN_NAME -e SEED_ADMIN_EMAIL -e SEED_ADMIN_PASSWORD api node dist/cli/create-admin.js
+#
+# The refresh cookie is always Secure: outside localhost, put HTTPS in front of the app.
+
+name: merchly
+
+# Every container: no Linux capabilities, no privilege escalation, read-only root
+# filesystem with tmpfs only where a process must write.
+x-hardening: &hardening
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+
+services:
+  postgres:
+    <<: *hardening
+    image: postgres:17-alpine
+    user: postgres
+    environment:
+      POSTGRES_USER: merchly
+      POSTGRES_DB: merchly
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    tmpfs:
+      - /var/run/postgresql:uid=70,gid=70,mode=0775
+      - /tmp:uid=70,gid=70
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U merchly -d merchly"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  migrate:
+    <<: *hardening
+    build: { context: ./backend, target: migrate }
+    environment:
+      DATABASE_URL: postgresql://merchly:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/merchly
+    tmpfs:
+      - /tmp
+      - /home/node
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  api:
+    <<: *hardening
+    build: { context: ./backend, target: runtime }
+    environment:
+      HOST: 0.0.0.0
+      PORT: 3000
+      DATABASE_URL: postgresql://merchly:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/merchly
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      FRONTEND_URL: ${FRONTEND_URL:?set FRONTEND_URL}
+      UPLOAD_DIR: /data/uploads
+      # The web container (nginx) is the one proxy the API sees, and it always
+      # replaces X-Forwarded-For with the real client: trust exactly one hop.
+      TRUST_PROXY_HOPS: 1
+      SELF_ORDER_MAX_ITEMS: ${SELF_ORDER_MAX_ITEMS:-20}
+      SELF_ORDER_MAX_PENDING: ${SELF_ORDER_MAX_PENDING:-300}
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+      TURNSTILE_SECRET: ${TURNSTILE_SECRET:-}
+    volumes:
+      - uploads:/data/uploads
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  web:
+    <<: *hardening
+    build: { context: ./frontend }
+    environment:
+      # Who may tell nginx the client address (X-Forwarded-For). A host proxy reaches
+      # the published port through the network gateway below.
+      TRUSTED_PROXY: ${TRUSTED_PROXY:-172.30.57.1/32}
+      CSP_TURNSTILE: ${CSP_TURNSTILE:-}
+    ports:
+      - "127.0.0.1:${MERCHLY_PORT:-8080}:8080"
+    tmpfs:
+      # The image renders its config here at start; nginx keeps pid and buffers in /tmp.
+      - /etc/nginx/conf.d:uid=101,gid=101,mode=0755
+      - /tmp:uid=101,gid=101
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    depends_on:
+      api: { condition: service_healthy }
+    restart: unless-stopped
+
+# A fixed subnet, so the gateway (the host, as the containers see it) has a known
+# address for TRUSTED_PROXY. Change both if the subnet is taken on the host.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.57.0/24
+          gateway: 172.30.57.1
+
+volumes:
+  postgres-data:
+  uploads:
